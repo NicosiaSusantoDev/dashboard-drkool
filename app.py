@@ -207,7 +207,7 @@ if df_stok is not None and df_piutang is not None:
             
         st.dataframe(styled_list, use_container_width=True, hide_index=True)
 
-    # ==========================================
+   # ==========================================
     # TAB 2: PIUTANG
     # ==========================================
     with tab2:
@@ -216,9 +216,15 @@ if df_stok is not None and df_piutang is not None:
         df_piutang['tgl jtuh tempo'] = pd.to_datetime(df_piutang['tgl jtuh tempo'], errors='coerce')
         df_piutang['Overdue'] = pd.to_numeric(df_piutang['Overdue'], errors='coerce')
         
-        # Membersihkan kolom 'Nilai Piutang' ke angka murni
+        # Pembersihan kolom 'Nilai Piutang' ke angka murni
         df_piutang['Nilai Piutang'] = df_piutang['Nilai Piutang'].astype(str).str.replace(r'[^\d.-]', '', regex=True)
         df_piutang['Nilai Piutang'] = pd.to_numeric(df_piutang['Nilai Piutang'], errors='coerce').fillna(0)
+
+        # 1. EKSTRAK BULAN DARI TANGGAL JATUH TEMPO
+        # Menggunakan format nama bulan (Januari, Februari, dst.)
+        df_piutang['Bulan Jatuh Tempo'] = df_piutang['tgl jtuh tempo'].dt.strftime('%B')
+        # Terjemahan opsional atau dibiarkan format Inggris dari system, mari kita buat rapi/upper atau filter standar
+        df_piutang['Bulan Jatuh Tempo'] = df_piutang['Bulan Jatuh Tempo'].fillna('Tidak Ada Tanggal')
 
         def tentukan_periode(tanggal):
             if pd.isna(tanggal): return "Tidak Ada Tanggal"
@@ -262,28 +268,45 @@ if df_stok is not None and df_piutang is not None:
         st.dataframe(tabel_ringkasan.style.format("Rp {:,.0f}"), use_container_width=True)
 
         st.divider()
-        st.subheader("Daftar Detail Piutang")
         
-        col1, col2 = st.columns(2)
+        # --- FITUR BARU: FILTER BULAN & TOTAL BULANAN ---
+        st.subheader("Daftar Detail Piutang & Filter Bulanan")
+        
+        # Mengambil daftar bulan yang unik dari data
+        daftar_bulan = ["Semua"] + sorted([b for b in df_piutang['Bulan Jatuh Tempo'].unique() if b != 'Tidak Ada Tanggal'])
+        
+        col1, col2, col3 = st.columns(3)
         with col1:
-            filter_periode = st.selectbox("Filter Periode:", ["Semua"] + list(df_piutang['Periode'].unique()))
+            filter_bulan = st.selectbox("Filter Bulan:", daftar_bulan)
         with col2:
+            filter_periode = st.selectbox("Filter Periode:", ["Semua", "Periode 1-15", "Periode 16-31"])
+        with col3:
             filter_status = st.selectbox("Filter Status:", ["Semua", "🔴 Kritis (Lewat Jatuh Tempo)", "🟡 Warning (Mendekati)", "🟢 Aman"])
             
+        # Logika Filter Data
         df_tampil = df_piutang.copy()
+        if filter_bulan != "Semua":
+            df_tampil = df_tampil[df_tampil['Bulan Jatuh Tempo'] == filter_bulan]
         if filter_periode != "Semua":
             df_tampil = df_tampil[df_tampil['Periode'] == filter_periode]
         if filter_status != "Semua":
             df_tampil = df_tampil[df_tampil['Status Pembayaran'] == filter_status]
 
-        kolom_penting = ['Periode', 'Status Pembayaran', 'Nama Customer', 'Nilai Piutang', 'tgl jtuh tempo', 'Overdue']
+        # Menampilkan Total Nilai Piutang dari hasil filter bulan tersebut
+        total_piutang_terfilter = df_tampil['Nilai Piutang'].sum()
+        st.metric(label=f"💰 Total Piutang (Filter Aktif)", value=f"Rp {total_piutang_terfilter:,.0f}")
+
+        kolom_penting = ['Bulan Jatuh Tempo', 'Periode', 'Status Pembayaran', 'Nama Customer', 'Nilai Piutang', 'tgl jtuh tempo', 'Overdue']
         
+        def warnai_list_piutang(val):
+            if 'Kritis' in str(val): return 'color: #cc0000; font-weight: bold; background-color: #ffebcc'
+            elif 'Warning' in str(val): return 'color: #cc6600; font-weight: bold; background-color: #fff5cc'
+            elif 'Aman' in str(val): return 'color: #006600; font-weight: bold; background-color: #e6ffcc'
+            return ''
+
         try:
-            styled_piutang = df_tampil[kolom_penting].style.map(warnai_list_stok, subset=['Status Pembayaran']).format({'Nilai Piutang': 'Rp {:,.0f}'})
+            styled_piutang = df_tampil[kolom_penting].style.map(warnai_list_piutang, subset=['Status Pembayaran']).format({'Nilai Piutang': 'Rp {:,.0f}'})
         except AttributeError:
-            styled_piutang = df_tampil[kolom_penting].style.applymap(warnai_list_stok, subset=['Status Pembayaran']).format({'Nilai Piutang': 'Rp {:,.0f}'})
+            styled_piutang = df_tampil[kolom_penting].style.applymap(warnai_list_piutang, subset=['Status Pembayaran']).format({'Nilai Piutang': 'Rp {:,.0f}'})
             
         st.dataframe(styled_piutang, use_container_width=True, hide_index=True)
-
-else:
-    st.warning("Data belum berhasil dimuat dari Google Sheets. Periksa kembali Link dan pengaturan Share Anda.")
